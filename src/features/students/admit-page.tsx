@@ -1,9 +1,8 @@
 "use client";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { CloudOff } from "lucide-react";
+import { CheckCircle2, CloudOff } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Field } from "@/components/app/field";
@@ -14,11 +13,13 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { errorMessage } from "@/lib/api/client";
 import { newKey } from "@/lib/api/fees";
-import { students, type FamilyRow } from "@/lib/api/people";
+import { students, type FamilyRow, type Student } from "@/lib/api/people";
+import { P } from "@/lib/permissions";
+import { AdmissionProposal } from "@/features/fees/student-fees";
 import { saveOrQueue } from "@/lib/offline/save";
 import { emptyFamily, familyBody, FamilyForm } from "@/features/families/family-form";
 import { FamilyPicker } from "@/features/families/family-picker";
-import { SectionSelect, today, useClasses, sectionOptions } from "@/features/people/shared";
+import { SectionSelect, today, useCan, useClasses, sectionOptions } from "@/features/people/shared";
 import { useSyncState } from "@/features/shell/offline-bar";
 import { GrNumberNote } from "./gr-number-note";
 import { studentBody, StudentForm, studentFrom } from "./student-form";
@@ -36,7 +37,6 @@ function mobileDigits(raw: string | undefined | null) {
  * admitted offline into the same new family joins it once the first admission is sent.
  */
 export function AdmitPage() {
-  const router = useRouter();
   const queryClient = useQueryClient();
   const sync = useSyncState();
   const classes = useClasses();
@@ -47,6 +47,8 @@ export function AdmitPage() {
   const [family, setFamily] = useState<FamilyRow | null>(null);
   const [newFamily, setNewFamily] = useState(emptyFamily());
   const [kept, setKept] = useState<{ name: string; section: string } | null>(null);
+  const [admitted, setAdmitted] = useState<Student | null>(null);
+  const can = useCan();
 
   const body = {
     student: studentBody(student),
@@ -93,12 +95,49 @@ export function AdmitPage() {
       void queryClient.invalidateQueries({ queryKey: ["students"] });
       void queryClient.invalidateQueries({ queryKey: ["families"] });
       toast.success(`${s.details?.name} admitted with GR no. ${s.grNo}`);
-      router.push(`/app/students/${s.id}`);
+      setAdmitted(s);
     },
     onError: (e) => toast.error(errorMessage(e)),
   });
 
   const familyReady = familyMode === "new" || family != null;
+  const reset = () => {
+    setKept(null);
+    setAdmitted(null);
+    setStudent(studentFrom());
+    setFamily(null);
+    setNewFamily(emptyFamily());
+    setFamilyMode("new");
+  };
+
+  // Like the counter at most schools: right after admission, charge the admission fees and take the money here.
+  if (admitted) {
+    const familyId = admitted.family?.id;
+    return (
+      <div className="flex flex-col gap-6">
+        <PageHeader title="New admission" />
+        <Alert>
+          <CheckCircle2 aria-hidden />
+          <AlertTitle>
+            {admitted.details?.name} admitted — GR no. {admitted.grNo}
+          </AlertTitle>
+          <AlertDescription>Next: make the admission bill, then collect the fee.</AlertDescription>
+        </Alert>
+        {can(P.FEES_BILL_GENERATE) && <AdmissionProposal studentId={admitted.id ?? 0} />}
+        <div className="flex flex-wrap gap-2">
+          {familyId && can(P.FEES_PAYMENT_ADD) && (
+            <Button render={<Link href={`/app/fees/collect?familyId=${familyId}`} />}>Collect fee now</Button>
+          )}
+          <Button variant="outline" render={<Link href={`/app/students/${admitted.id}`} />}>
+            Open student profile
+          </Button>
+          <Button variant="outline" onClick={reset}>
+            Admit another student
+          </Button>
+        </div>
+      </div>
+    );
+  }
 
   if (kept) {
     return (
@@ -117,15 +156,7 @@ export function AdmitPage() {
               </AlertDescription>
             </Alert>
             <div className="flex flex-wrap gap-2">
-              <Button
-                onClick={() => {
-                  setKept(null);
-                  setStudent(studentFrom());
-                  setFamily(null);
-                  setNewFamily(emptyFamily());
-                  setFamilyMode("new");
-                }}
-              >
+              <Button onClick={reset}>
                 Admit another student
               </Button>
               <Button variant="outline" render={<Link href="/app/students" />}>

@@ -165,7 +165,7 @@ export function StudentFees({ studentId, familyId }: { studentId: number; family
 }
 
 /** Proposes the admission charges after enrolment (FR 4.10) and makes the bill in one click. */
-function AdmissionProposal({ studentId }: { studentId: number }) {
+export function AdmissionProposal({ studentId }: { studentId: number }) {
   const queryClient = useQueryClient();
   const proposal = useQuery({
     queryKey: ["fees", "admission-proposal", studentId],

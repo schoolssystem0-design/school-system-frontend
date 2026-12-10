@@ -54,7 +54,21 @@ export function StudentPicker({
   return (
     <div className="flex flex-col gap-2">
       <Field id={id} label={label} hint="Name, GR no., father's name or phone (at least 2 characters)">
-        <Input id={id} value={q} autoComplete="off" onChange={(e) => setQ(e.target.value)} />
+        <Input
+          id={id}
+          value={q}
+          autoComplete="off"
+          onChange={(e) => setQ(e.target.value)}
+          onKeyDown={(e) => {
+            // Enter picks the student when the search found exactly one (GR no. typed at the counter)
+            const items = results.data?.items ?? [];
+            if (e.key === "Enter" && items.length === 1) {
+              e.preventDefault();
+              onSelect(items[0]);
+              setQ("");
+            }
+          }}
+        />
       </Field>
       {q.trim().length >= 2 && (
         <ul className="flex max-h-56 flex-col overflow-auto rounded-md border" aria-label="Matching students">

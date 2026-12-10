@@ -202,7 +202,8 @@ function PaymentForm({
   if (lines.isError && !lines.data) {
     return isNetworkError(lines.error) ? <NoSnapshot /> : <ErrorState error={lines.error} onRetry={() => lines.refetch()} />;
   }
-  const due = toPaisa(ledger.data.balance) - pending;
+  // Limited to one child: offer only that child's dues, not the whole family's
+  const due = studentId ? sumPaisa(open.map((l) => l.balance ?? "0")) : toPaisa(ledger.data.balance) - pending;
   const canSubmit = amountOk && allocationOk && advance >= 0n && account != null && !pay.isPending;
 
   return (
@@ -263,7 +264,23 @@ function PaymentForm({
                 />
                 Choose which fees this payment settles (otherwise the oldest dues are settled first)
               </label>
-              <OpenLinesTable lines={open} allocation={allocation} manual={choosing} onChange={(id, v) => setChosen((c) => ({ ...c, [id]: v }))} />
+              <OpenLinesTable
+                lines={open}
+                allocation={allocation}
+                manual={choosing}
+                onChange={(id, v) => setChosen((c) => ({ ...c, [id]: v }))}
+                // Online only: offline payments always settle the oldest dues first.
+                onPayLine={
+                  offline
+                    ? undefined
+                    : (l) => {
+                        setManual(true);
+                        setChosen({ [l.billLineId ?? 0]: l.balance ?? "0" });
+                        setAmount(l.balance ?? "");
+                        document.getElementById("pay-amount")?.focus();
+                      }
+                }
+              />
             </>
           )}
         </CardContent>
@@ -335,11 +352,13 @@ function OpenLinesTable({
   allocation,
   manual,
   onChange,
+  onPayLine,
 }: {
   lines: OpenLine[];
   allocation: string[];
   manual: boolean;
   onChange: (lineId: number, value: string) => void;
+  onPayLine?: (line: OpenLine) => void;
 }) {
   return (
     <div className="overflow-x-auto">
@@ -351,6 +370,11 @@ function OpenLinesTable({
             <TableHead>Due</TableHead>
             <TableHead className="text-right">Owed</TableHead>
             <TableHead className="text-right">This payment</TableHead>
+            {onPayLine && (
+              <TableHead>
+                <span className="sr-only">Pay one fee</span>
+              </TableHead>
+            )}
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -379,6 +403,13 @@ function OpenLinesTable({
                   <span className="text-muted-foreground">—</span>
                 )}
               </TableCell>
+              {onPayLine && (
+                <TableCell>
+                  <Button type="button" size="sm" variant="outline" onClick={() => onPayLine(l)}>
+                    Pay this
+                  </Button>
+                </TableCell>
+              )}
             </TableRow>
           ))}
         </TableBody>
