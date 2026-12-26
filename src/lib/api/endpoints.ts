@@ -136,6 +136,10 @@ export const platform = {
     }),
   enrol: (code: string) =>
     api<Schemas["PlatformLoginResponse"]>("/platform/auth/totp/enroll", { method: "POST", body: { code } }),
+  requestPasswordReset: (email: string) =>
+    api<void>("/platform/auth/password-reset/request", { method: "POST", body: { email } }),
+  confirmPasswordReset: (token: string, newPassword: string) =>
+    api<void>("/platform/auth/password-reset/confirm", { method: "POST", body: { token, newPassword } }),
   me: () => api<PlatformMe>("/platform/auth/me"),
   overview: () => api<Schemas["Overview"]>("/platform/overview"),
   emailStatus: () => api<Schemas["EmailStatus"]>("/platform/email"),

@@ -10,6 +10,8 @@ export type RouteDecision =
 
 export const SESSION_COOKIE = "SMS_SESSION";
 
+const SIGNED_OUT_PLATFORM_PAGES = ["/platform/sign-in", "/platform/forgot-password", "/platform/reset-password"];
+
 export function platformHosts(value = process.env.PLATFORM_APP_HOSTS) {
   return (value ?? "localhost,127.0.0.1")
     .split(",")
@@ -50,7 +52,7 @@ export function decideRoute(input: {
     return { kind: "redirect", pathname: "/sign-in", search: { next: pathname } };
   }
   const platformPage = pathname === "/platform" || pathname.startsWith("/platform/");
-  if (platformPage && pathname !== "/platform/sign-in" && !input.hasSession) {
+  if (platformPage && !SIGNED_OUT_PLATFORM_PAGES.includes(pathname) && !input.hasSession) {
     return { kind: "redirect", pathname: "/platform/sign-in" };
   }
 

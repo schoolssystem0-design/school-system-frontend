@@ -2,6 +2,7 @@
 
 import { useMutation } from "@tanstack/react-query";
 import { ShieldCheck } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import QRCode from "qrcode";
 import { useEffect, useState } from "react";
@@ -173,6 +174,9 @@ export function PlatformSignIn() {
         <ShieldCheck aria-hidden />{" "}
         {signIn.isPending ? "Signing in…" : secondStep ? "Verify and sign in" : "Sign in"}
       </Button>
+      <Link href="/platform/forgot-password" className="text-center text-sm underline underline-offset-4">
+        Forgot password?
+      </Link>
     </form>
   );
 }

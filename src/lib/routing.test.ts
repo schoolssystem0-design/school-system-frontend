@@ -48,6 +48,9 @@ describe("decideRoute", () => {
       pathname: "/platform/sign-in",
     });
     expect(decideRoute({ ...base, host: "app.example.com", pathname: "/platform/sign-in" })).toEqual({ kind: "next" });
+    for (const pathname of ["/platform/forgot-password", "/platform/reset-password"]) {
+      expect(decideRoute({ ...base, host: "app.example.com", pathname })).toEqual({ kind: "next" });
+    }
   });
 
   it("lets sign-in through", () => {

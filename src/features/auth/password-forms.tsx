@@ -22,12 +22,14 @@ import { SCHOOL_CODE_STORAGE_KEY } from "./sign-in-schema";
 
 const MIN = 10;
 
-function NewPasswordFields({
+export function NewPasswordFields({
+  min = MIN,
   password,
   confirm,
   onPassword,
   onConfirm,
 }: {
+  min?: number;
   password: string;
   confirm: string;
   onPassword: (v: string) => void;
@@ -36,8 +38,8 @@ function NewPasswordFields({
   const mismatch = confirm.length > 0 && password !== confirm;
   return (
     <>
-      <Field id="new-password" label="New password" hint={`At least ${MIN} characters. A short phrase is easy to remember.`}>
-        <Input id="new-password" type="password" autoComplete="new-password" value={password} minLength={MIN}
+      <Field id="new-password" label="New password" hint={`At least ${min} characters. A short phrase is easy to remember.`}>
+        <Input id="new-password" type="password" autoComplete="new-password" value={password} minLength={min}
           onChange={(e) => onPassword(e.target.value)} required />
       </Field>
       <Field id="confirm-password" label="Repeat new password" error={mismatch ? "The passwords do not match" : undefined}>
