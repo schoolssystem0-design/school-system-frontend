@@ -58,12 +58,15 @@ export function StudentForm({
   onChange,
   privateHidden,
   showSchoolFields = true,
+  short = false,
 }: {
   idPrefix: string;
   value: StudentFields;
   onChange: (value: StudentFields) => void;
   privateHidden?: boolean;
   showSchoolFields?: boolean;
+  /** Name and gender first; everything else is folded under "Add more details". */
+  short?: boolean;
 }) {
   const id = (k: string) => `${idPrefix}-${k}`;
   const set = (key: keyof StudentFields) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) =>
@@ -71,29 +74,30 @@ export function StudentForm({
   const photo = fileUrl(value.photoFileId);
   const offline = useNoInternet();
   const shown = !privateHidden;
-  return (
-    <div className="flex flex-col gap-4">
-      <div className="flex items-center gap-4">
-        {photo ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={photo} alt="Student photo" className="size-20 rounded-md border object-cover" />
-        ) : (
-          <div className="flex size-20 items-center justify-center rounded-md border text-xs text-muted-foreground">
-            No photo
-          </div>
-        )}
-        {offline ? (
-          <p className="max-w-56 text-xs text-muted-foreground">No internet: add the photo from the student&apos;s profile later.</p>
-        ) : (
-          <UploadButton
-            purpose="PHOTO"
-            accept="image/png,image/jpeg,image/webp"
-            label={photo ? "Change photo" : "Upload photo"}
-            onUploaded={(fileId) => onChange({ ...value, photoFileId: fileId })}
-          />
-        )}
-      </div>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+  const photoRow = (
+    <div className="flex items-center gap-4">
+      {photo ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={photo} alt="Student photo" className="size-20 rounded-md border object-cover" />
+      ) : (
+        <div className="flex size-20 items-center justify-center rounded-md border text-xs text-muted-foreground">
+          No photo
+        </div>
+      )}
+      {offline ? (
+        <p className="max-w-56 text-xs text-muted-foreground">No internet: add the photo from the student&apos;s profile later.</p>
+      ) : (
+        <UploadButton
+          purpose="PHOTO"
+          accept="image/png,image/jpeg,image/webp"
+          label={photo ? "Change photo" : "Upload photo"}
+          onUploaded={(fileId) => onChange({ ...value, photoFileId: fileId })}
+        />
+      )}
+    </div>
+  );
+  const main = (
+    <>
         <Field id={id("name")} label="Full name">
           <Input id={id("name")} required maxLength={200} value={value.name} onChange={set("name")} />
         </Field>
@@ -107,6 +111,10 @@ export function StudentForm({
             ))}
           </NativeSelect>
         </Field>
+    </>
+  );
+  const extras = (
+    <>
         <Field id={id("dob")} label="Date of birth">
           <Input id={id("dob")} type="date" value={value.dob} onChange={set("dob")} />
         </Field>
@@ -147,6 +155,29 @@ export function StudentForm({
             </Field>
           </>
         )}
+    </>
+  );
+  const grid = "grid gap-3 sm:grid-cols-2 lg:grid-cols-3";
+  if (short) {
+    return (
+      <div className="flex flex-col gap-4">
+        <div className="grid gap-3 sm:grid-cols-2">{main}</div>
+        <details>
+          <summary className="cursor-pointer py-2 text-sm font-medium text-primary">Add more details (photo, date of birth, B-Form…)</summary>
+          <div className="flex flex-col gap-4 pt-2">
+            {photoRow}
+            <div className={grid}>{extras}</div>
+          </div>
+        </details>
+      </div>
+    );
+  }
+  return (
+    <div className="flex flex-col gap-4">
+      {photoRow}
+      <div className={grid}>
+        {main}
+        {extras}
       </div>
     </div>
   );

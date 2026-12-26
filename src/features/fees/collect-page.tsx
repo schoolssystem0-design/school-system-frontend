@@ -10,6 +10,7 @@ import { Empty, ErrorState, Loading } from "@/components/app/data-state";
 import { Field } from "@/components/app/field";
 import { NativeSelect } from "@/components/app/native-select";
 import { PageHeader } from "@/components/app/page-header";
+import { Spinner } from "@/components/app/spinner";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -82,7 +83,7 @@ export function CollectPage() {
   );
 }
 
-type Done = { payment: Payment } | { amount: string; who: string };
+export type Done = { payment: Payment } | { amount: string; who: string };
 
 /** Loads from the server, or from the snapshot kept on this device when there is no internet. */
 async function withSnapshot<T>(online: () => Promise<T>, offline: () => T | null | undefined): Promise<T> {
@@ -99,7 +100,7 @@ async function withSnapshot<T>(online: () => Promise<T>, offline: () => T | null
   }
 }
 
-function PaymentForm({
+export function PaymentForm({
   familyId,
   student,
   onDone,
@@ -117,6 +118,23 @@ function PaymentForm({
     const snapshot = snapshotOf(queryClient);
     return snapshot ? familyFromSnapshot(snapshot, familyId, studentId) : null;
   };
+  // This month's bills are made before showing what is owed, so the clerk never sees too little
+  const can = useCan();
+  const monthly = useQuery({
+    queryKey: ["fees", "monthly-bills"],
+    queryFn: async () => {
+      const report = await fees.monthlyBills();
+      if ((report.billsCreated ?? 0) > 0) {
+        await queryClient.invalidateQueries({ queryKey: ["fees", "family-ledger"] });
+        await queryClient.invalidateQueries({ queryKey: ["fees", "open-lines"] });
+      }
+      return report;
+    },
+    enabled: can(P.FEES_PAYMENT_ADD) && !offline,
+    retry: false,
+    staleTime: 60 * 1000,
+  });
+  const unbilled = (monthly.data?.missing ?? []).length;
   const ledger = useQuery({
     queryKey: ["fees", "family-ledger", familyId],
     queryFn: () => withSnapshot(() => fees.familyLedger(familyId), () => fromSnapshot()?.ledger),
@@ -195,7 +213,7 @@ function PaymentForm({
     onError: (e) => toast.error(errorMessage(e)),
   });
 
-  if (ledger.isPending || lines.isPending) return <Loading />;
+  if (monthly.isLoading || ledger.isPending || lines.isPending) return <Loading />;
   if (ledger.isError && !ledger.data) {
     return isNetworkError(ledger.error) ? <NoSnapshot /> : <ErrorState error={ledger.error} onRetry={() => ledger.refetch()} />;
   }
@@ -214,6 +232,23 @@ function PaymentForm({
         if (canSubmit) pay.mutate();
       }}
     >
+      {monthly.isError && !offline && (
+        <Alert variant="destructive" role="alert">
+          <AlertDescription>
+            This month&apos;s bills could not be made, so the amount below may be short: {errorMessage(monthly.error)}
+          </AlertDescription>
+        </Alert>
+      )}
+      {unbilled > 0 && (
+        <Alert role="status">
+          <AlertDescription>
+            {unbilled} monthly {unbilled === 1 ? "fee has" : "fees have"} no amount set and could not be billed.{" "}
+            <Link href="/app/fees/bills" className="underline">
+              Open Bills
+            </Link>
+          </AlertDescription>
+        </Alert>
+      )}
       <Card>
         <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3">
           <div>
@@ -295,6 +330,17 @@ function PaymentForm({
             <Field id="pay-amount" label="Amount received (Rs.)" error={amount !== "" && !amountOk ? "Enter an amount like 3500 or 3500.50" : undefined}>
               <Input id="pay-amount" required inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} aria-invalid={amount !== "" && !amountOk} />
             </Field>
+          </div>
+          {amountOk && (
+            <p className="text-sm" role="status">
+              Settles {formatMoney(fromPaisa(allocated))}
+              {advance > 0n && <> · {formatMoney(fromPaisa(advance))} kept as advance</>}
+            </p>
+          )}
+          {/* Opens by itself when no account fits, so the button is never disabled without a visible reason */}
+          <details open={accounts.data && account == null ? true : undefined}>
+            <summary className="cursor-pointer py-2 text-sm font-medium text-primary">More options (bank, date, reference)</summary>
+            <div className="grid gap-3 pt-2 sm:grid-cols-2 lg:grid-cols-3">
             <Field id="pay-method" label="Paid by">
               <NativeSelect id="pay-method" value={method} onChange={(e) => { setMethod(e.target.value); setAccountId(""); }}>
                 {METHODS.map((m) => (
@@ -322,13 +368,8 @@ function PaymentForm({
             <Field id="pay-remarks" label="Remarks">
               <Input id="pay-remarks" maxLength={500} value={remarks} onChange={(e) => setRemarks(e.target.value)} />
             </Field>
-          </div>
-          {amountOk && (
-            <p className="text-sm" role="status">
-              Settles {formatMoney(fromPaisa(allocated))}
-              {advance > 0n && <> · {formatMoney(fromPaisa(advance))} kept as advance</>}
-            </p>
-          )}
+            </div>
+          </details>
           {choosing && (!allocationOk || advance < 0n) && (
             <Alert variant="destructive">
               <AlertDescription>
@@ -338,6 +379,7 @@ function PaymentForm({
           )}
           <div>
             <Button type="submit" disabled={!canSubmit}>
+              {pay.isPending && <Spinner />}
               {pay.isPending ? "Saving…" : amountOk ? `Receive ${formatMoney(fromPaisa(paisa))}` : "Receive payment"}
             </Button>
           </div>
@@ -431,7 +473,7 @@ function NoSnapshot() {
   );
 }
 
-function OfflinePaymentDone({ amount, who, onNext }: { amount: string; who: string; onNext: () => void }) {
+export function OfflinePaymentDone({ amount, who, onNext, nextLabel = "Next payment" }: { amount: string; who: string; onNext: () => void; nextLabel?: string }) {
   return (
     <Card>
       <CardContent className="flex flex-col gap-4 pt-6">
@@ -447,7 +489,7 @@ function OfflinePaymentDone({ amount, who, onNext }: { amount: string; who: stri
         </Alert>
         <div>
           <Button variant="outline" onClick={onNext}>
-            Next payment
+            {nextLabel}
           </Button>
         </div>
       </CardContent>
@@ -455,7 +497,7 @@ function OfflinePaymentDone({ amount, who, onNext }: { amount: string; who: stri
   );
 }
 
-function PaymentDone({ payment, onNext }: { payment: Payment; onNext: () => void }) {
+export function PaymentDone({ payment, onNext, nextLabel = "Next payment" }: { payment: Payment; onNext: () => void; nextLabel?: string }) {
   const can = useCan();
   const receipt = useMutation({
     mutationFn: () => fees.receipt(payment.id ?? 0),
@@ -481,7 +523,7 @@ function PaymentDone({ payment, onNext }: { payment: Payment; onNext: () => void
             <FileDown aria-hidden /> Download receipt
           </Button>
           <Button variant="outline" onClick={onNext}>
-            Next payment
+            {nextLabel}
           </Button>
           {can(P.FEES_VIEW) && (
             <Button variant="outline" render={<Link href={`/app/fees/payments?open=${payment.id}`} />}>

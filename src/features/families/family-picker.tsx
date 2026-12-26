@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Field } from "@/components/app/field";
 import { Input } from "@/components/ui/input";
@@ -23,6 +23,27 @@ export function searchFamilies(all: FamilyRow[], q: string) {
     .slice(0, 10);
 }
 
+/** The server's family search, or the list kept on this device when there is no internet. */
+export async function findFamilies(queryClient: QueryClient, q: string) {
+  const offline = () => {
+    const all = queryClient.getQueryData<FamilyRow[]>(["families", "offline-list"]);
+    if (!all) return null;
+    const items = searchFamilies(all, q);
+    return { items, page: 0, size: items.length, totalItems: items.length, totalPages: 1 } as Awaited<ReturnType<typeof families.list>>;
+  };
+  if (browserOffline()) {
+    const found = offline();
+    if (found) return found;
+  }
+  try {
+    return await families.list({ q });
+  } catch (error) {
+    const found = isNetworkError(error) ? offline() : null;
+    if (found) return found;
+    throw error;
+  }
+}
+
 /** Search an existing family by family no., parent name, phone or CNIC and pick one (FR 5.2: siblings share one). */
 export function FamilyPicker({
   id,
@@ -37,26 +58,7 @@ export function FamilyPicker({
   const queryClient = useQueryClient();
   const results = useQuery({
     queryKey: ["families", "pick", q],
-    queryFn: async () => {
-      // No internet: search the family list kept on this device (for admitting brothers and sisters)
-      const offline = () => {
-        const all = queryClient.getQueryData<FamilyRow[]>(["families", "offline-list"]);
-        if (!all) return null;
-        const items = searchFamilies(all, q);
-        return { items, page: 0, size: items.length, totalItems: items.length, totalPages: 1 } as Awaited<ReturnType<typeof families.list>>;
-      };
-      if (browserOffline()) {
-        const found = offline();
-        if (found) return found;
-      }
-      try {
-        return await families.list({ q });
-      } catch (error) {
-        const found = isNetworkError(error) ? offline() : null;
-        if (found) return found;
-        throw error;
-      }
-    },
+    queryFn: () => findFamilies(queryClient, q),
     enabled: q.trim().length >= 2,
     networkMode: "always",
   });

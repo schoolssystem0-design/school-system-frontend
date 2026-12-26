@@ -65,6 +65,7 @@ export function FamilyForm({
   onChange,
   compact,
   contactsHidden,
+  withoutFather,
 }: {
   idPrefix: string;
   value: FamilyFields;
@@ -73,6 +74,8 @@ export function FamilyForm({
   compact?: boolean;
   /** the viewer may not see phones/CNIC/address; those fields are not shown and keep their stored values */
   contactsHidden?: boolean;
+  /** the father's name and mobile are asked separately */
+  withoutFather?: boolean;
 }) {
   const id = (k: string) => `${idPrefix}-${k}`;
   const set = (key: keyof FamilyFields) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) =>
@@ -80,10 +83,12 @@ export function FamilyForm({
   const contact = !contactsHidden;
   return (
     <div className="grid gap-3 sm:grid-cols-2">
-      <Field id={id("father")} label="Father's name">
-        <Input id={id("father")} maxLength={200} value={value.fatherName} onChange={set("fatherName")} />
-      </Field>
-      {contact && (
+      {!withoutFather && (
+        <Field id={id("father")} label="Father's name">
+          <Input id={id("father")} maxLength={200} value={value.fatherName} onChange={set("fatherName")} />
+        </Field>
+      )}
+      {contact && !withoutFather && (
         <Field id={id("father-phone")} label="Father's mobile" hint="e.g. 0300 1234567">
           <Input id={id("father-phone")} inputMode="tel" maxLength={30} value={value.fatherPhone} onChange={set("fatherPhone")} />
         </Field>

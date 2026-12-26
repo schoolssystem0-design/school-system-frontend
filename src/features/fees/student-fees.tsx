@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useMemo, useState } from "react";
+import { Spinner } from "@/components/app/spinner";
 import { toast } from "sonner";
 import { Empty, ErrorState, Loading } from "@/components/app/data-state";
 import { Field } from "@/components/app/field";
@@ -208,6 +209,7 @@ export function AdmissionProposal({ studentId }: { studentId: number }) {
         </ul>
         <div>
           <Button size="sm" disabled={create.isPending} onClick={() => create.mutate()}>
+            {create.isPending && <Spinner />}
             Make admission bill ({formatMoney(fromPaisa(total))})
           </Button>
         </div>

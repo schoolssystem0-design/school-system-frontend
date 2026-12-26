@@ -77,6 +77,8 @@ export const fees = {
   // bills
   runBills: (body: Schemas["BillRunRequest"], key: string) =>
     api<RunReport>("/fees/bill-runs", { method: "POST", body, headers: keyed(key) }),
+  /** Bills this month's fees if the school switched that on; safe to call every time. */
+  monthlyBills: () => api<RunReport>("/fees/monthly-bills", { method: "POST" }),
   runs: () => api<Schemas["RunView"][]>("/fees/bill-runs"),
   runLateFee: (body: Schemas["LateFeeRequest"], key: string) =>
     api<RunReport>("/fees/late-fee-runs", { method: "POST", body, headers: keyed(key) }),

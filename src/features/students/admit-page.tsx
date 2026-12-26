@@ -1,6 +1,6 @@
 "use client";
 
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, CloudOff } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
@@ -9,16 +9,18 @@ import { Field } from "@/components/app/field";
 import { PageHeader } from "@/components/app/page-header";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { errorMessage } from "@/lib/api/client";
-import { newKey } from "@/lib/api/fees";
+import { fees, newKey } from "@/lib/api/fees";
 import { students, type FamilyRow, type Student } from "@/lib/api/people";
 import { P } from "@/lib/permissions";
 import { AdmissionProposal } from "@/features/fees/student-fees";
 import { saveOrQueue } from "@/lib/offline/save";
 import { emptyFamily, familyBody, FamilyForm } from "@/features/families/family-form";
-import { FamilyPicker } from "@/features/families/family-picker";
+import { FamilyPicker, findFamilies } from "@/features/families/family-picker";
+import { OfflinePaymentDone, PaymentDone, PaymentForm, type Done } from "@/features/fees/collect-page";
+import { Spinner } from "@/components/app/spinner";
 import { SectionSelect, today, useCan, useClasses, sectionOptions } from "@/features/people/shared";
 import { useSyncState } from "@/features/shell/offline-bar";
 import { GrNumberNote } from "./gr-number-note";
@@ -43,12 +45,12 @@ export function AdmitPage() {
   const [student, setStudent] = useState(studentFrom());
   const [sectionId, setSectionId] = useState<number | "">("");
   const [admissionDate, setAdmissionDate] = useState(today);
+  const [step, setStep] = useState<"mobile" | "child">("mobile");
   const [familyMode, setFamilyMode] = useState<"existing" | "new">("new");
   const [family, setFamily] = useState<FamilyRow | null>(null);
   const [newFamily, setNewFamily] = useState(emptyFamily());
   const [kept, setKept] = useState<{ name: string; section: string } | null>(null);
   const [admitted, setAdmitted] = useState<Student | null>(null);
-  const can = useCan();
 
   const body = {
     student: studentBody(student),
@@ -100,7 +102,7 @@ export function AdmitPage() {
     onError: (e) => toast.error(errorMessage(e)),
   });
 
-  const familyReady = familyMode === "new" || family != null;
+
   const reset = () => {
     setKept(null);
     setAdmitted(null);
@@ -108,35 +110,21 @@ export function AdmitPage() {
     setFamily(null);
     setNewFamily(emptyFamily());
     setFamilyMode("new");
+    setStep("mobile");
   };
 
-  // Like the counter at most schools: right after admission, charge the admission fees and take the money here.
+  // The first step decides the family, before anything about the child is typed
+  const chooseFamily = (chosen: FamilyRow | null, mobile: string) => {
+    setFamily(chosen);
+    setFamilyMode(chosen ? "existing" : "new");
+    setNewFamily({ ...newFamily, fatherPhone: chosen ? "" : mobile });
+    setStep("child");
+  };
+
+  // Right after admission: the bill, then the money, without leaving the page. Each is saved on its own,
+  // so a failure here never admits the child twice.
   if (admitted) {
-    const familyId = admitted.family?.id;
-    return (
-      <div className="flex flex-col gap-6">
-        <PageHeader title="New admission" />
-        <Alert>
-          <CheckCircle2 aria-hidden />
-          <AlertTitle>
-            {admitted.details?.name} admitted — GR no. {admitted.grNo}
-          </AlertTitle>
-          <AlertDescription>Next: make the admission bill, then collect the fee.</AlertDescription>
-        </Alert>
-        {can(P.FEES_BILL_GENERATE) && <AdmissionProposal studentId={admitted.id ?? 0} />}
-        <div className="flex flex-wrap gap-2">
-          {familyId && can(P.FEES_PAYMENT_ADD) && (
-            <Button render={<Link href={`/app/fees/collect?familyId=${familyId}`} />}>Collect fee now</Button>
-          )}
-          <Button variant="outline" render={<Link href={`/app/students/${admitted.id}`} />}>
-            Open student profile
-          </Button>
-          <Button variant="outline" onClick={reset}>
-            Admit another student
-          </Button>
-        </div>
-      </div>
-    );
+    return <AdmittedFees student={admitted} onAnother={reset} />;
   }
 
   if (kept) {
@@ -169,6 +157,27 @@ export function AdmitPage() {
     );
   }
 
+  const header = (
+    <PageHeader
+      title="New admission"
+      description={step === "mobile" ? "Step 1 of 3: the father's mobile" : "Step 2 of 3: the child"}
+      actions={
+        <Button variant="outline" render={<Link href="/app/students" />}>
+          Cancel
+        </Button>
+      }
+    />
+  );
+
+  if (step === "mobile") {
+    return (
+      <div className="flex flex-col gap-6">
+        {header}
+        <MobileStep initial={newFamily.fatherPhone} onChoose={chooseFamily} />
+      </div>
+    );
+  }
+
   return (
     <form
       className="flex flex-col gap-6"
@@ -177,76 +186,178 @@ export function AdmitPage() {
         admit.mutate();
       }}
     >
-      <PageHeader
-        title="New admission"
-        description="The student is placed in a section from the admission date. The GR number is given automatically."
-        actions={
-          <Button variant="outline" render={<Link href="/app/students" />}>
-            Cancel
-          </Button>
-        }
-      />
+      {header}
       <Card>
-        <CardHeader>
-          <CardTitle>Student</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <StudentForm idPrefix="adm" value={student} onChange={setStudent} />
-        </CardContent>
-      </Card>
-      <Card>
-        <CardHeader>
-          <CardTitle>Class and admission</CardTitle>
-        </CardHeader>
-        <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <CardContent className="flex flex-col gap-4 pt-6">
+          <p className="flex flex-wrap items-center gap-2 text-sm">
+            {family ? (
+              <>
+                Family: <strong>{family.fatherName ?? family.motherName}</strong> ({family.familyNo})
+              </>
+            ) : (
+              <>New family{newFamily.fatherPhone && `: ${newFamily.fatherPhone}`}</>
+            )}
+            <Button type="button" variant="link" size="sm" onClick={() => setStep("mobile")}>
+              Change
+            </Button>
+          </p>
+          {!family && (
+            <Field id="adm-fam-father" label="Father's name">
+              <Input
+                id="adm-fam-father"
+                maxLength={200}
+                value={newFamily.fatherName}
+                onChange={(e) => setNewFamily({ ...newFamily, fatherName: e.target.value })}
+              />
+            </Field>
+          )}
+          <StudentForm idPrefix="adm" value={student} onChange={setStudent} short />
           <Field id="adm-section" label="Class and section">
             <SectionSelect id="adm-section" required value={sectionId} onChange={setSectionId} />
           </Field>
-          <Field id="adm-date" label="Admission date">
-            <Input id="adm-date" type="date" required value={admissionDate} onChange={(e) => setAdmissionDate(e.target.value)} />
-          </Field>
-          <GrNumberNote />
-        </CardContent>
-      </Card>
-      <Card>
-        <CardHeader>
-          <CardTitle>Family</CardTitle>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-4">
-          <fieldset className="flex flex-wrap gap-4 text-sm">
-            <legend className="sr-only">Family</legend>
-            <label className="flex items-center gap-2">
-              <input type="radio" name="family-mode" checked={familyMode === "new"} onChange={() => setFamilyMode("new")} />
-              New family
-            </label>
-            <label className="flex items-center gap-2">
-              <input
-                type="radio"
-                name="family-mode"
-                checked={familyMode === "existing"}
-                onChange={() => setFamilyMode("existing")}
-              />
-              Brother or sister already studies here
-            </label>
-          </fieldset>
-          {familyMode === "existing" ? (
-            <FamilyPicker id="adm-family" selected={family} onSelect={setFamily} />
-          ) : (
-            <FamilyForm idPrefix="adm-fam" value={newFamily} onChange={setNewFamily} compact />
-          )}
+          <details>
+            <summary className="cursor-pointer py-2 text-sm font-medium text-primary">
+              {family ? "Admission date and GR number" : "More about the family, admission date and GR number"}
+            </summary>
+            <div className="flex flex-col gap-4 pt-2">
+              {!family && <FamilyForm idPrefix="adm-fam" value={newFamily} onChange={setNewFamily} compact withoutFather />}
+              <Field id="adm-date" label="Admission date">
+                <Input id="adm-date" type="date" required value={admissionDate} onChange={(e) => setAdmissionDate(e.target.value)} />
+              </Field>
+              <GrNumberNote />
+            </div>
+          </details>
           {siblingOffline && (
             <p className="text-sm text-primary" role="status">
               Same father&apos;s mobile as an admission saved on this device ({siblingOffline.label.split(" · ")[1]}): both
               children will be in one family when they are sent.
             </p>
           )}
+          <Button type="submit" size="lg" disabled={admit.isPending || sectionId === ""}>
+            {admit.isPending && <Spinner />}
+            {admit.isPending ? "Admitting…" : "Admit student"}
+          </Button>
         </CardContent>
       </Card>
-      <div>
-        <Button type="submit" disabled={admit.isPending || sectionId === "" || !familyReady}>
-          {admit.isPending ? "Admitting…" : "Admit student"}
-        </Button>
-      </div>
     </form>
+  );
+}
+
+/** Finds brothers and sisters by the father's mobile. A match is only offered: a shared number must not mix families. */
+function MobileStep({ initial, onChoose }: { initial: string; onChoose: (family: FamilyRow | null, mobile: string) => void }) {
+  const [mobile, setMobile] = useState(initial);
+  const [byName, setByName] = useState(false);
+  const queryClient = useQueryClient();
+  const digits = mobileDigits(mobile);
+  const complete = digits.length === 11;
+  const found = useQuery({
+    queryKey: ["families", "by-mobile", digits],
+    queryFn: () => findFamilies(queryClient, digits),
+    enabled: complete,
+    networkMode: "always",
+  });
+  const matches = complete ? (found.data?.items ?? []) : [];
+  return (
+    <form
+      className="flex flex-col gap-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        // With matches the clerk has to pick one of the buttons, so Enter does nothing
+        if (complete && !found.isFetching && matches.length === 0) onChoose(null, mobile);
+      }}
+    >
+      <Card>
+        <CardContent className="flex flex-col gap-4 pt-6">
+          <Field id="adm-mobile" label="Father's mobile" hint="e.g. 0300 1234567">
+            <Input id="adm-mobile" inputMode="tel" autoComplete="off" autoFocus maxLength={30} value={mobile} onChange={(e) => setMobile(e.target.value)} />
+          </Field>
+          {complete && found.isFetching && (
+            <p className="text-sm text-muted-foreground" role="status">
+              Looking for brothers and sisters…
+            </p>
+          )}
+          {complete && found.isError && (
+            <p className="text-sm text-destructive" role="alert">
+              Could not check for brothers and sisters: {errorMessage(found.error)}
+            </p>
+          )}
+          {matches.length > 0 ? (
+            <div className="flex flex-col gap-2">
+              <p className="text-sm font-medium">This number is already here. Is it the same family?</p>
+              {matches.map((f) => (
+                <Button key={f.id} type="button" size="lg" className="h-auto justify-start py-2 text-left whitespace-normal" onClick={() => onChoose(f, mobile)}>
+                  Yes: {f.fatherName ?? f.motherName} ({f.familyNo}), {f.children} studying
+                </Button>
+              ))}
+              <Button type="button" variant="outline" size="lg" onClick={() => onChoose(null, mobile)}>
+                No, this is a new family
+              </Button>
+            </div>
+          ) : (
+            <Button type="submit" size="lg" disabled={!complete || found.isFetching}>
+              Next
+            </Button>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="link" size="sm" onClick={() => onChoose(null, "")}>
+              No mobile number
+            </Button>
+            <Button type="button" variant="link" size="sm" onClick={() => setByName(!byName)}>
+              Find the family by name instead
+            </Button>
+          </div>
+          {byName && <FamilyPicker id="adm-family" selected={null} onSelect={(f) => f && onChoose(f, mobile)} />}
+        </CardContent>
+      </Card>
+    </form>
+  );
+}
+
+function AdmittedFees({ student, onAnother }: { student: Student; onAnother: () => void }) {
+  const can = useCan();
+  const familyId = student.family?.id;
+  const [done, setDone] = useState<Done | null>(null);
+  const canBill = can(P.FEES_BILL_GENERATE);
+  // Same query as the proposal card, so the money is asked for only once the bill is made
+  const proposal = useQuery({
+    queryKey: ["fees", "admission-proposal", student.id],
+    queryFn: () => fees.admissionProposal(student.id ?? 0),
+    enabled: canBill,
+  });
+  const billFirst = canBill && (proposal.data ?? []).length > 0;
+  return (
+    <div className="flex flex-col gap-6">
+      <PageHeader title="New admission" description="Step 3 of 3: the fee" />
+      <Alert>
+        <CheckCircle2 aria-hidden />
+        <AlertTitle>
+          {student.details?.name} admitted — GR no. {student.grNo}
+        </AlertTitle>
+        <AlertDescription>
+          {can(P.FEES_PAYMENT_ADD) ? "Now take the fee, or leave it for later." : "The fee is taken at the fee counter."}
+        </AlertDescription>
+      </Alert>
+      {canBill && <AdmissionProposal studentId={student.id ?? 0} />}
+      {familyId && can(P.FEES_PAYMENT_ADD) && !billFirst && !(canBill && proposal.isPending) &&
+        (done ? (
+          "payment" in done ? (
+            <PaymentDone payment={done.payment} onNext={onAnother} nextLabel="Admit another student" />
+          ) : (
+            <OfflinePaymentDone amount={done.amount} who={done.who} onNext={onAnother} nextLabel="Admit another student" />
+          )
+        ) : (
+          <PaymentForm familyId={familyId} student={null} onDone={setDone} />
+        ))}
+      <div className="flex flex-wrap gap-2">
+        <Button variant="outline" render={<Link href={`/app/students/${student.id}`} />}>
+          Open student profile
+        </Button>
+        {!done && (
+          <Button variant="outline" onClick={onAnother}>
+            Admit another student
+          </Button>
+        )}
+      </div>
+    </div>
   );
 }
